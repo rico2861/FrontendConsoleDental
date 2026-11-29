@@ -284,12 +284,12 @@ async function settings() {
       <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 an<input id="pr-y" type="number" min="0" value="${Number(prices['1y']) || 200000}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:140px"></label>
       <button class="btn" id="pr-save">Enregistrer les tarifs</button></div></div></div>` : ''
   const bankRows = banks.map(b => `<tr><td><b>${esc(b.bank_name)}</b><div class="faint" style="font-size:12px">${esc(b.holder)}</div></td>
-    <td><code>${esc(b.number)}</code></td><td>${esc(b.currency)}</td><td>${esc(b.note || '')}</td>
+    <td><code>${esc(b.number)}</code></td><td>${esc(b.account_type || '')}</td><td>${esc(b.currency)}</td><td>${esc(b.note || '')}</td>
     <td>${b.active ? badge('active') : badge('none')}</td>
     <td><button class="btn sm sec" data-toggle="${b.id}" data-active="${b.active ? 1 : 0}">${b.active ? 'Désactiver' : 'Activer'}</button> <button class="btn sm ghost" data-del="${b.id}">Supprimer</button></td></tr>`).join('')
     || '<tr><td colspan="6" class="empty">Aucun compte bancaire. Ajoutez-en un : il s’affichera au client qui choisit le virement.</td></tr>'
   const bankCard = `<div class="card ov-table"><div class="sect-h"><h3>Comptes bancaires (virements)</h3><button class="btn sm" id="addb">+ Compte</button></div>
-    <table class="tbl"><thead><tr><th>Banque</th><th>N° de compte</th><th>Devise</th><th>Note</th><th>Statut</th><th></th></tr></thead><tbody>${bankRows}</tbody></table></div>`
+    <table class="tbl"><thead><tr><th>Banque</th><th>N° de compte</th><th>Type</th><th>Devise</th><th>Note</th><th>Statut</th><th></th></tr></thead><tbody>${bankRows}</tbody></table></div>`
   const adminCard = admins ? `<div class="card ov-table" style="margin-top:16px"><div class="sect-h"><h3>Administrateurs</h3><button class="btn sm" id="adda">+ Administrateur</button></div>
     <table class="tbl"><thead><tr><th>E-mail</th><th>Rôle</th><th>Statut</th><th></th></tr></thead><tbody>${admins.map(a => `<tr><td><b>${esc(a.email)}</b></td><td>${a.role === 'owner' ? 'Propriétaire' : 'Équipe'}</td><td>${a.blocked ? badge('suspended') : badge('active')}</td>
     <td><button class="btn sm sec" data-arole="${a.id}" data-role="${a.role}">${a.role === 'owner' ? '→ Équipe' : '→ Propriétaire'}</button> <button class="btn sm sec" data-ablock="${a.id}" data-blk="${a.blocked ? 0 : 1}">${a.blocked ? 'Débloquer' : 'Bloquer'}</button> <button class="btn sm sec" data-apw="${a.id}">Reset mdp</button> <button class="btn sm ghost" data-adel="${a.id}">Suppr.</button></td></tr>`).join('')}</tbody></table>
@@ -326,10 +326,11 @@ function bankModal() {
     <div class="field"><label>Banque</label><input id="bk-bank" placeholder="Unibank, Sogebank, Capital Bank…"></div>
     <div class="field"><label>Titulaire du compte</label><input id="bk-holder" placeholder="Dental Assist S.A."></div>
     <div class="field"><label>N° de compte</label><input id="bk-num"></div>
+    <div class="field"><label>Type de compte</label><input id="bk-type" placeholder="Courant, Épargne, Dollars…"></div>
     <div class="field"><label>Devise</label><input id="bk-cur" value="HTG"></div>
-    <div class="field"><label>Note (optionnel)</label><input id="bk-note" placeholder="type de compte, agence…"></div>`,
+    <div class="field"><label>Note (optionnel)</label><input id="bk-note" placeholder="agence, remarque…"></div>`,
     async (ov, close) => {
-      await api('/bank-accounts', { bank_name: ov.querySelector('#bk-bank').value.trim(), holder: ov.querySelector('#bk-holder').value.trim(), number: ov.querySelector('#bk-num').value.trim(), currency: ov.querySelector('#bk-cur').value.trim() || 'HTG', note: ov.querySelector('#bk-note').value.trim() })
+      await api('/bank-accounts', { bank_name: ov.querySelector('#bk-bank').value.trim(), holder: ov.querySelector('#bk-holder').value.trim(), number: ov.querySelector('#bk-num').value.trim(), account_type: ov.querySelector('#bk-type').value.trim(), currency: ov.querySelector('#bk-cur').value.trim() || 'HTG', note: ov.querySelector('#bk-note').value.trim() })
       close(); toast('Compte ajouté'); settings()
     }, 'Ajouter')
 }
