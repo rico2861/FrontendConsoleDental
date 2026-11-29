@@ -276,7 +276,7 @@ async function journal() {
 // ─── Paramètres : comptes bancaires ──────────────────────────────────────────
 async function settings() {
   shell('/settings', '<div class="muted">Chargement…</div>')
-  const [banks, admins, prices] = await Promise.all([api('/bank-accounts').catch(() => []), api('/admins').catch(() => null), api('/prices').catch(() => ({}))])
+  const [banks, admins, prices, bk] = await Promise.all([api('/bank-accounts').catch(() => []), api('/admins').catch(() => null), api('/prices').catch(() => ({})), api('/platform-backup').catch(() => ({ configured: false }))])
   const pricesCard = admins ? `<div class="card ov-table" style="margin-top:16px"><div class="sect-h"><h3>Tarifs des abonnements</h3></div>
     <div style="padding:14px 16px"><p class="muted" style="font-size:13px;margin:0 0 12px">Ces prix s'affichent aux cliniques lors du paiement. Devise : ${esc(prices.currency || 'HTG')}.</p>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
@@ -297,7 +297,24 @@ async function settings() {
   const sessionCard = admins ? `<div class="card ov-table" style="margin-top:16px"><div class="sect-h"><h3>Sessions</h3></div>
     <div style="padding:14px 16px"><p class="muted" style="font-size:13px;margin:0 0 10px">Les sessions expirent automatiquement après inactivité (console ≈ 30 min, espace client ≈ 2 h). Ce bouton déconnecte <b>immédiatement toutes</b> les sessions ouvertes — administrateurs et espaces clients. Vous resterez connecté.</p>
     <button class="btn sec" id="revall">Déconnecter toutes les sessions</button></div></div>` : ''
-  shell('/settings', h('Paramètres', 'Tarifs, comptes bancaires, administrateurs et sessions') + pricesCard + bankCard + adminCard + sessionCard)
+  const backupCard = admins ? (() => {
+    if (!bk || !bk.configured) return `<div class="card ov-table" style="margin-top:16px"><div class="sect-h"><h3>Sauvegarde de la plateforme</h3></div>
+      <div style="padding:14px 16px"><p class="muted" style="font-size:13px;margin:0">Non configurée. Définissez <code>BACKUP_DB_URL</code> (base externe) dans l'environnement du serveur, puis redémarrez. Les sauvegardes couvrent administrateurs, cliniques, abonnements, licences, paiements et journaux ; les données patients des cliniques en plan gratuit restent sur la base d'origine.</p></div></div>`
+    const runs = (bk.runs || []).map(r => `<tr><td>${r.mode === 'full' ? 'Complète' : 'Incrémentale'}</td><td>${r.rows} lignes</td><td>${r.tables} tables</td><td class="faint">${esc(r.by_email || 'auto')}</td><td class="faint">${new Date(r.at).toLocaleString('fr-FR')}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Aucune sauvegarde pour le moment.</td></tr>'
+    return `<div class="card ov-table" style="margin-top:16px"><div class="sect-h"><h3>Sauvegarde de la plateforme</h3>
+      <div style="display:flex;gap:8px"><button class="btn sm sec" id="bk-seq">Sauvegarde incrémentale</button><button class="btn sm" id="bk-full">Sauvegarde complète</button></div></div>
+      <div style="padding:10px 16px"><p class="muted" style="font-size:12.5px;margin:0 0 10px">Base externe : <code>${esc(bk.host || '')}</code>. Automatique (incrémentale ≈ 15 min, complète la nuit). <button class="btn sm ghost" id="bk-restore">Restaurer par e-mail…</button></p>
+      <table class="tbl"><thead><tr><th>Type</th><th>Lignes</th><th>Tables</th><th>Par</th><th>Date</th></tr></thead><tbody>${runs}</tbody></table></div></div>`
+  })() : ''
+  shell('/settings', h('Paramètres', 'Tarifs, comptes bancaires, administrateurs, sauvegarde et sessions') + pricesCard + bankCard + backupCard + adminCard + sessionCard)
+  const bkRun = async mode => { try { toast('Sauvegarde en cours…'); const r = await api('/platform-backup/run', { mode }); toast(`Sauvegarde ${mode === 'full' ? 'complète' : 'incrémentale'} : ${r.rows} lignes`); settings() } catch (e) { toast(e.message, true) } }
+  const bf = document.getElementById('bk-full'); if (bf) bf.onclick = () => bkRun('full')
+  const bs = document.getElementById('bk-seq'); if (bs) bs.onclick = () => bkRun('sequential')
+  const br = document.getElementById('bk-restore'); if (br) br.onclick = () => modal('Restaurer la plateforme', `
+    <p class="muted" style="font-size:13px">Restaure les données de la plateforme depuis la base externe. Saisissez l'<b>e-mail d'un administrateur</b> présent dans la sauvegarde.</p>
+    <div class="field"><label>E-mail administrateur</label><input id="rs-email" type="email" placeholder="admin@dentalassist.ht"></div>`,
+    async (ov, close) => { const email = ov.querySelector('#rs-email').value.trim(); if (!email) return toast('E-mail requis', true)
+      try { const r = await api('/platform-backup/restore', { email }); close(); toast(`Restauration : ${r.restored} lignes rétablies`); settings() } catch (e) { toast(e.message, true) } }, 'Restaurer')
   const prs = document.getElementById('pr-save'); if (prs) prs.onclick = async () => { try { await api('/prices', { m: document.getElementById('pr-m').value, y: document.getElementById('pr-y').value }, 'PUT'); toast('Tarifs enregistrés') } catch (e) { toast(e.message, true) } }
   document.getElementById('addb').onclick = bankModal
   const rv = document.getElementById('revall'); if (rv) rv.onclick = async () => { if (!confirm('Déconnecter toutes les sessions (administrateurs + espaces clients) ? Chacun devra se reconnecter.')) return; try { await api('/sessions/revoke-all', {}); toast('Toutes les sessions ont été fermées') } catch (e) { toast(e.message, true) } }
