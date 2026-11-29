@@ -23,6 +23,8 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const toast = (m, bad) => { const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = m; document.getElementById('toast').appendChild(t); setTimeout(() => t.remove(), 3200) }
 const money = (n, c = 'HTG') => (n == null ? '—' : new Intl.NumberFormat('fr-FR').format(n) + ' ' + c)
 const D = s => s ? new Date(s).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
+const DT = s => s ? D(s) + ' ' + new Date(s).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '—'
+const payMethodL = m => ({ moncash: 'MonCash', nowpayments: 'Crypto', virement: 'Virement', free: 'Offert', trial: 'Essai' }[m] || m || '—')
 const rel = s => { if (!s) return ''; const d = (Date.now() - new Date(s)) / 1000; if (d < 60) return 'à l\'instant'; if (d < 3600) return Math.floor(d / 60) + ' min'; if (d < 86400) return Math.floor(d / 3600) + ' h'; return Math.floor(d / 86400) + ' j' }
 const daysTo = s => Math.ceil((new Date(s) - Date.now()) / 86400000)
 const STAT = { trial: ['Essai', 'b-trial'], active: ['Actif', 'b-active'], grace: ['Grâce', 'b-grace'], expired: ['Expiré', 'b-expired'], suspended: ['Suspendu', 'b-suspended'], none: ['—', 'b-none'],
@@ -241,7 +243,7 @@ const hosts = d => d.hosts.length ? table(['Poste', 'Empreinte', 'Version', 'Sta
 const lics = d => d.licenses.length ? table(['Licence', 'Formule', 'Émise', 'Expire', 'État', ''],
   d.licenses.map(l => [`<code>${l.lid.slice(0, 8)}</code>`, l.plan === '1y' ? '1 an' : l.plan === '1m' ? '1 mois' : 'essai', D(l.issued_at), D(l.expires_at), l.revoked ? badge('revoked') : badge('active'), l.revoked ? '' : `<button class="btn sm danger" data-revoke="${l.lid}">Révoquer</button>`])) : empty('Aucune licence émise')
 const pays = d => d.payments.length ? table(['Date', 'Méthode', 'Formule', 'Montant', 'Référence', 'Statut', ''],
-  d.payments.map(p => [D(p.created_at), p.method, p.plan === '1y' ? '1 an' : '1 mois', money(p.amount, p.currency), txCell(p), payBadge(p.status),
+  d.payments.map(p => [DT(p.created_at), payMethodL(p.method), p.plan === '1y' ? '1 an' : '1 mois', money(p.amount, p.currency), txCell(p), payBadge(p.status),
     `${p.proof_url ? `<button class="btn sm sec" data-proof="${p.id}">Preuve</button> ` : ''}${p.status === 'pending' ? `${p.method === 'moncash' ? `<button class="btn sm sec" data-verify="${p.id}">Vérifier</button> ` : ''}<button class="btn sm" data-confirm="${p.id}">Confirmer</button> <button class="btn sm ghost" data-reject="${p.id}">Rejeter</button>` : ''}`])) : empty('Aucun paiement')
 const baks = d => d.backups.length ? table(['Date', 'Taille', 'Vérifiée', 'Emplacement'],
   d.backups.map(b => [D(b.created_at) + ' ' + new Date(b.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), b.size_bytes ? (b.size_bytes / 1048576).toFixed(1) + ' Mo' : '—', b.verified ? badge('ok') : badge('bad'), `<code>${esc(b.location || '—')}</code>`])) : empty('Aucune sauvegarde reçue')
@@ -253,7 +255,7 @@ const empty = m => `<div class="empty">${m}</div>`
 async function payments() {
   shell('/payments', '<div class="muted">Chargement…</div>')
   const all = await api('/payments')
-  const row = p => `<tr><td><b>${esc(p.clinic_name)}</b></td><td>${D(p.created_at)}</td><td>${p.method}</td><td>${p.plan === '1y' ? '1 an' : '1 mois'}</td><td class="num tnum">${money(p.amount, p.currency)}</td><td>${txCell(p)}</td><td>${payBadge(p.status)}</td><td>${p.proof_url ? `<button class="btn sm sec" data-proof="${p.id}">Preuve</button> ` : ''}${p.status === 'pending' ? `${p.method === 'moncash' ? `<button class="btn sm sec" data-verify="${p.id}">Vérifier MonCash</button> ` : ''}<button class="btn sm" data-confirm="${p.id}">Confirmer</button> <button class="btn sm ghost" data-reject="${p.id}">Rejeter</button>` : ''}</td></tr>`
+  const row = p => `<tr><td><b>${esc(p.clinic_name)}</b></td><td>${DT(p.created_at)}</td><td>${payMethodL(p.method)}</td><td>${p.plan === '1y' ? '1 an' : '1 mois'}</td><td class="num tnum">${money(p.amount, p.currency)}</td><td>${txCell(p)}</td><td>${payBadge(p.status)}</td><td>${p.proof_url ? `<button class="btn sm sec" data-proof="${p.id}">Preuve</button> ` : ''}${p.status === 'pending' ? `${p.method === 'moncash' ? `<button class="btn sm sec" data-verify="${p.id}">Vérifier MonCash</button> ` : ''}<button class="btn sm" data-confirm="${p.id}">Confirmer</button> <button class="btn sm ghost" data-reject="${p.id}">Rejeter</button>` : ''}</td></tr>`
   const pend = all.filter(p => p.status === 'pending'), done = all.filter(p => p.status !== 'pending')
   shell('/payments', h('Paiements', `${pend.length} en attente de confirmation`) + `
     <div class="card ov-table" style="margin-bottom:16px"><div class="sect-h"><h3>À confirmer</h3><span class="count">${pend.length}</span></div>${pend.length ? `<table class="tbl"><thead><tr><th>Clinique</th><th>Date</th><th>Méthode</th><th>Formule</th><th>Montant</th><th>Référence</th><th>Statut</th><th></th></tr></thead><tbody>${pend.map(row).join('')}</tbody></table>` : empty('Rien à confirmer')}</div>
