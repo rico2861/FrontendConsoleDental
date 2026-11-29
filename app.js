@@ -285,11 +285,10 @@ async function settings() {
       <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 mois<input id="pr-m" type="number" min="0" value="${Number(prices['1m']) || 20000}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:140px"></label>
       <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 an<input id="pr-y" type="number" min="0" value="${Number(prices['1y']) || 200000}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:140px"></label>
     </div>
-    <p class="muted" style="font-size:13px;margin:16px 0 10px"><b>Prix crypto (NOWPayments)</b> — en devise acceptée par la crypto (le HTG n'est pas accepté). Laissez à 0 pour masquer le paiement crypto.</p>
+    <p class="muted" style="font-size:13px;margin:16px 0 10px"><b>Paiement crypto (NOWPayments)</b> — le HTG n'est pas accepté, on facture l'équivalent <b>USD</b>. Indiquez le taux ; les prix crypto se calculent automatiquement (taux à 0 = crypto masqué).</p>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
-      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">Devise<input id="pr-npcur" type="text" value="${esc((prices.np_currency || 'usd').toUpperCase())}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:90px;text-transform:uppercase"></label>
-      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 mois<input id="pr-npm" type="number" min="0" step="0.01" value="${Number(prices.np_1m) || 0}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:120px"></label>
-      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 an<input id="pr-npy" type="number" min="0" step="0.01" value="${Number(prices.np_1y) || 0}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:120px"></label>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">Taux — 1 USD = ? HTG<input id="pr-rate" type="number" min="0" step="0.01" value="${Number(prices.usd_rate) || 135}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:150px"></label>
+      <div style="font-size:13px;color:#36466a;padding-bottom:9px" id="pr-npcalc">Crypto : 1 mois ≈ <b>$${Number(prices.np_1m) || 0}</b> · 1 an ≈ <b>$${Number(prices.np_1y) || 0}</b></div>
       <button class="btn" id="pr-save">Enregistrer les tarifs</button></div></div></div>` : ''
   const bankRows = banks.map(b => `<tr><td><b>${esc(b.bank_name)}</b><div class="faint" style="font-size:12px">${esc(b.holder)}</div></td>
     <td><code>${esc(b.number)}</code></td><td>${esc(b.account_type || '')}</td><td>${esc(b.currency)}</td><td>${esc(b.note || '')}</td>
@@ -323,7 +322,13 @@ async function settings() {
     <div class="field"><label>E-mail administrateur</label><input id="rs-email" type="email" placeholder="admin@dentalassist.ht"></div>`,
     async (ov, close) => { const email = ov.querySelector('#rs-email').value.trim(); if (!email) return toast('E-mail requis', true)
       try { const r = await api('/platform-backup/restore', { email }); close(); toast(`Restauration : ${r.restored} lignes rétablies`); settings() } catch (e) { toast(e.message, true) } }, 'Restaurer')
-  const prs = document.getElementById('pr-save'); if (prs) prs.onclick = async () => { try { await api('/prices', { m: document.getElementById('pr-m').value, y: document.getElementById('pr-y').value, np_m: document.getElementById('pr-npm').value, np_y: document.getElementById('pr-npy').value, np_currency: document.getElementById('pr-npcur').value }, 'PUT'); toast('Tarifs enregistrés') } catch (e) { toast(e.message, true) } }
+  // Aperçu en direct des prix crypto convertis quand on change le taux ou les tarifs HTG.
+  const recalc = () => { const r = Number(document.getElementById('pr-rate')?.value) || 0, el = document.getElementById('pr-npcalc'); if (!el) return
+    if (!(r > 0)) { el.innerHTML = 'Crypto : <b>désactivé</b> (taux à 0)'; return }
+    const c2 = v => Math.round((Number(v) / r) * 100) / 100
+    el.innerHTML = `Crypto : 1 mois ≈ <b>$${c2(document.getElementById('pr-m').value)}</b> · 1 an ≈ <b>$${c2(document.getElementById('pr-y').value)}</b>` }
+  ;['pr-rate', 'pr-m', 'pr-y'].forEach(id => { const el = document.getElementById(id); if (el) el.oninput = recalc })
+  const prs = document.getElementById('pr-save'); if (prs) prs.onclick = async () => { try { await api('/prices', { m: document.getElementById('pr-m').value, y: document.getElementById('pr-y').value, usd_rate: document.getElementById('pr-rate').value }, 'PUT'); toast('Tarifs enregistrés') } catch (e) { toast(e.message, true) } }
   document.getElementById('addb').onclick = bankModal
   const rv = document.getElementById('revall'); if (rv) rv.onclick = async () => { if (!confirm('Déconnecter toutes les sessions (administrateurs + espaces clients) ? Chacun devra se reconnecter.')) return; try { await api('/sessions/revoke-all', {}); toast('Toutes les sessions ont été fermées') } catch (e) { toast(e.message, true) } }
   $app.querySelectorAll('[data-toggle]').forEach(b => b.onclick = async () => { await api('/bank-accounts/' + b.dataset.toggle, { active: b.dataset.active === '0' }, 'PATCH'); toast('Mis à jour'); settings() })
