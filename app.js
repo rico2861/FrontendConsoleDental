@@ -160,8 +160,8 @@ async function overview() {
   shell('/', CACHE.overview ? renderOverview(CACHE.overview) : skelOverview())
   try { const o = await api('/overview'); CACHE.overview = o; LS.set('overview', o); shell('/', renderOverview(o)) } catch (e) { err(e) }
 }
-const evColor = t => /revoke|suspend|reject|fail/.test(t) ? 'var(--bad)' : /payment_conf|renew|activation|reinstate/.test(t) ? 'var(--ok)' : /payment_created|backup/.test(t) ? 'var(--warn)' : 'var(--faint)'
-const evLabel = t => ({ clinic_created: 'Nouvelle clinique', activation: 'Poste activé', check: 'Contrôle en ligne', renew: 'Clé renouvelée', payment_created: 'Paiement enregistré', payment_confirmed: 'Paiement confirmé', payment_rejected: 'Paiement rejeté', revoke: 'Licence révoquée', suspend: 'Clinique suspendue', reinstate: 'Clinique réactivée', backup: 'Sauvegarde', updated: 'Mise à jour' }[t] || t)
+const evColor = t => /revoke|suspend|reject|fail/.test(t) ? 'var(--bad)' : /payment_conf|renew|activation|reinstate|free_granted|access_granted/.test(t) ? 'var(--ok)' : /payment_created|backup/.test(t) ? 'var(--warn)' : 'var(--faint)'
+const evLabel = t => ({ clinic_created: 'Nouvelle clinique', activation: 'Poste activé', check: 'Contrôle en ligne', renew: 'Clé renouvelée', payment_created: 'Paiement enregistré', payment_confirmed: 'Paiement confirmé', payment_rejected: 'Paiement rejeté', revoke: 'Licence révoquée', suspend: 'Clinique suspendue', reinstate: 'Clinique réactivée', access_granted: 'Accès accordé', free_granted: 'Plan gratuit accordé', backup: 'Sauvegarde', updated: 'Mise à jour' }[t] || t)
 
 // ─── Cliniques ───────────────────────────────────────────────────────────────
 function renderClinics(rows) {
@@ -204,6 +204,7 @@ async function clinicDetail(id) {
       <div class="actions">
         <button class="btn" id="a-pay">Enregistrer un paiement</button>
         <button class="btn sec" id="a-grant">Donner accès</button>
+        <button class="btn sec" id="a-free">Plan gratuit</button>
         <button class="btn sec" id="a-key">Générer une clé</button>
         <button class="btn sec" id="a-brand">Personnaliser</button>
         <button class="btn sec" id="a-rpw">Réinit. mot de passe</button>
@@ -217,6 +218,7 @@ async function clinicDetail(id) {
   wireCopy()
   document.getElementById('a-pay').onclick = () => payModal(c)
   document.getElementById('a-grant').onclick = () => grantModal(c)
+  document.getElementById('a-free').onclick = () => freeModal(c)
   document.getElementById('a-key').onclick = () => keyModal(c)
   document.getElementById('a-brand').onclick = () => brandModal(c, d.subscription)
   document.getElementById('a-rpw').onclick = async () => { if (!confirm('Réinitialiser le mot de passe du compte clinique ?')) return; const r = await api(`/clinics/${c.id}/reset-password`, {}); showSecret('Nouveau mot de passe du compte clinique (' + esc(r.email) + ')', r.password) }
@@ -278,8 +280,8 @@ async function settings() {
   const pricesCard = admins ? `<div class="card ov-table" style="margin-top:16px"><div class="sect-h"><h3>Tarifs des abonnements</h3></div>
     <div style="padding:14px 16px"><p class="muted" style="font-size:13px;margin:0 0 12px">Ces prix s'affichent aux cliniques lors du paiement. Devise : ${esc(prices.currency || 'HTG')}.</p>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
-      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 mois<input id="pr-m" type="number" min="0" value="${Number(prices['1m']) || 1500}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:140px"></label>
-      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 an<input id="pr-y" type="number" min="0" value="${Number(prices['1y']) || 15000}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:140px"></label>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 mois<input id="pr-m" type="number" min="0" value="${Number(prices['1m']) || 20000}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:140px"></label>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">1 an<input id="pr-y" type="number" min="0" value="${Number(prices['1y']) || 200000}" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:140px"></label>
       <button class="btn" id="pr-save">Enregistrer les tarifs</button></div></div></div>` : ''
   const bankRows = banks.map(b => `<tr><td><b>${esc(b.bank_name)}</b><div class="faint" style="font-size:12px">${esc(b.holder)}</div></td>
     <td><code>${esc(b.number)}</code></td><td>${esc(b.currency)}</td><td>${esc(b.note || '')}</td>
@@ -362,11 +364,23 @@ function grantModal(c) {
     <div class="field"><label>Formule</label><select id="g-plan"><option value="1m">1 mois</option><option value="1y">1 an</option></select></div>`,
     async (ov, close) => { await api(`/clinics/${c.id}/grant`, { plan: ov.querySelector('#g-plan').value }); close(); toast('Accès accordé — clé générée et envoyée'); clinicDetail(c.id) }, 'Donner accès')
 }
+function freeModal(c) {
+  modal('Accorder un plan gratuit', `
+    <p class="muted" style="font-size:13px;margin:0 0 10px">Active <b>immédiatement</b> une licence gratuite pour cette clinique. Un motif est obligatoire (tracé dans le journal).</p>
+    <div class="field"><label>Durée (mois)</label><input id="f-months" type="number" min="1" max="120" value="12"></div>
+    <div class="field"><label>Motif (obligatoire)</label><input id="f-reason" placeholder="ex. partenaire, ONG, démonstration"></div>`,
+    async (ov, close) => {
+      const reason = ov.querySelector('#f-reason').value.trim()
+      if (reason.length < 3) throw new Error('Motif obligatoire (3 caractères minimum).')
+      const months = Number(ov.querySelector('#f-months').value) || 12
+      await api(`/clinics/${c.id}/grant-free`, { months, reason }); close(); toast('Plan gratuit accordé — clé générée et envoyée'); clinicDetail(c.id)
+    }, 'Accorder gratuitement')
+}
 function payModal(c) {
   modal('Enregistrer un paiement', `
     <div class="field"><label>Méthode</label><select id="p-method"><option value="virement">Virement bancaire</option><option value="moncash">MonCash</option></select></div>
     <div class="field"><label>Formule</label><select id="p-plan"><option value="1m">1 mois</option><option value="1y">1 an</option></select></div>
-    <div class="field"><label>Montant</label><input id="p-amount" type="number" placeholder="ex. 15000"></div>
+    <div class="field"><label>Montant</label><input id="p-amount" type="number" placeholder="ex. 200000"></div>
     <div class="field"><label>Devise</label><input id="p-cur" value="HTG"></div>
     <div class="field"><label>Référence</label><input id="p-ref" placeholder="n° transaction / virement"></div>
     <label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="p-now" style="width:auto" checked> Confirmer tout de suite (génère l’abonnement)</label>`,
