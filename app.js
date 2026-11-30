@@ -313,7 +313,23 @@ async function settings() {
       <div style="padding:10px 16px"><p class="muted" style="font-size:12.5px;margin:0 0 10px">Base externe : <code>${esc(bk.host || '')}</code>. Automatique (incrémentale ≈ 15 min, complète la nuit). <button class="btn sm ghost" id="bk-restore">Restaurer par e-mail…</button></p>
       <table class="tbl"><thead><tr><th>Type</th><th>Lignes</th><th>Tables</th><th>Par</th><th>Date</th></tr></thead><tbody>${runs}</tbody></table></div></div>`
   })() : ''
-  shell('/settings', h('Paramètres', 'Tarifs, comptes bancaires, administrateurs, sauvegarde et sessions') + pricesCard + bankCard + backupCard + adminCard + sessionCard)
+  const emailCard = admins ? `<div class="card ov-table" style="margin-top:16px"><div class="sect-h"><h3>E-mail — diagnostic</h3></div>
+    <div style="padding:14px 16px">
+      <p class="muted" style="font-size:13px;margin:0 0 12px">Vérifie en direct pourquoi un e-mail part ou non : configuration SMTP, mot de passe, et <b>canal réellement utilisé</b> (Gmail, ou repli Resend). Un e-mail de test est envoyé à l'adresse indiquée.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">Envoyer un test à<input id="ml-to" type="email" value="${esc(ME && ME.email || '')}" placeholder="vous@gmail.com" style="padding:9px 12px;border:1.5px solid #d7e1f1;border-radius:9px;width:260px"></label>
+        <button class="btn" id="ml-run">Tester l'envoi</button>
+      </div>
+      <div id="ml-out" style="margin-top:14px"></div>
+    </div></div>` : ''
+  shell('/settings', h('Paramètres', 'Tarifs, comptes bancaires, administrateurs, sauvegarde et sessions') + pricesCard + bankCard + emailCard + backupCard + adminCard + sessionCard)
+  const mlr = document.getElementById('ml-run'); if (mlr) mlr.onclick = async () => {
+    const to = (document.getElementById('ml-to').value || '').trim(), out = document.getElementById('ml-out')
+    mlr.disabled = true; out.innerHTML = '<span class="muted">Test en cours… (jusqu’à 15 s)</span>'
+    try { out.innerHTML = mailDiagView(await api('/mail/diagnose', to ? { to } : {})) }
+    catch (e) { out.innerHTML = `<div style="color:#b42318;font-size:13px">Échec : ${esc(e.message)}</div>` }
+    finally { mlr.disabled = false }
+  }
   const bkRun = async mode => { try { toast('Sauvegarde en cours…'); const r = await api('/platform-backup/run', { mode }); toast(`Sauvegarde ${mode === 'full' ? 'complète' : 'incrémentale'} : ${r.rows} lignes`); settings() } catch (e) { toast(e.message, true) } }
   const bf = document.getElementById('bk-full'); if (bf) bf.onclick = () => bkRun('full')
   const bs = document.getElementById('bk-seq'); if (bs) bs.onclick = () => bkRun('sequential')
@@ -338,6 +354,24 @@ async function settings() {
   $app.querySelectorAll('[data-ablock]').forEach(b => b.onclick = async () => { try { await api('/admins/' + b.dataset.ablock + '/block', { blocked: b.dataset.blk === '1' }); toast(b.dataset.blk === '1' ? 'Bloqué' : 'Débloqué'); settings() } catch (e) { toast(e.message, true) } })
   $app.querySelectorAll('[data-apw]').forEach(b => b.onclick = async () => { const r = await api('/admins/' + b.dataset.apw + '/reset-password', {}); showSecret('Nouveau mot de passe administrateur', r.password) })
   $app.querySelectorAll('[data-adel]').forEach(b => b.onclick = async () => { if (!confirm('Supprimer cet administrateur ?')) return; try { await api('/admins/' + b.dataset.adel, {}, 'DELETE'); toast('Supprimé'); settings() } catch (e) { toast(e.message, true) } })
+}
+function mailDiagView(r) {
+  const rows = []
+  rows.push(['SMTP configuré', r.smtp_configured ? 'oui' : 'non'])
+  if (r.smtp_host) rows.push(['Serveur', esc(r.smtp_host + ':' + (r.smtp_port || ''))])
+  if (r.smtp_from) rows.push(['Expéditeur', esc(r.smtp_from)])
+  if (r.pass_present) rows.push(['Mot de passe', `${r.pass_length} car.${r.pass_has_spaces ? ' (espaces)' : ''} → ${r.pass_effective_length} car. envoyés`])
+  rows.push(['Resend (repli)', r.resend_configured ? (r.resend_test_sender ? 'oui — MODE TEST (ne livre qu’au propriétaire Resend)' : 'oui') : 'non'])
+  if (r.smtp_test) rows.push(['Essai SMTP direct', r.smtp_test.ok ? '✓ accepté' : (r.smtp_test.skipped ? esc(r.smtp_test.skipped) : '✗ ' + esc(r.smtp_test.error || 'échec'))])
+  if (r.prod) rows.push(['Envoi production', r.prod.ok ? ('✓ via ' + esc(r.prod.via || '?')) : (r.prod.skipped ? '✗ aucun canal' : '✗ ' + esc(r.prod.error || 'échec'))])
+  let verdict = '', color = '#36466a'
+  if (r.prod && r.prod.via === 'smtp') { verdict = 'Les e-mails partent bien par Gmail. Vérifiez la réception — pensez aux spams.'; color = '#13804b' }
+  else if (r.prod && r.prod.via === 'resend') { verdict = 'Les e-mails partent par Resend (repli), donc l’authentification Gmail échoue' + (r.smtp_test && r.smtp_test.error ? ' : ' + esc(r.smtp_test.error) : '') + '. Corrigez le mot de passe d’application Gmail (2FA activée, 16 car.).'; color = '#b4690e' }
+  else if (!r.smtp_configured) { verdict = 'SMTP non configuré sur le serveur : variables absentes, ou service pas redéployé après les avoir ajoutées.'; color = '#b42318' }
+  else { verdict = 'Aucun canal n’a pu envoyer l’e-mail.'; color = '#b42318' }
+  const trs = rows.map(([k, v]) => `<tr><td style="padding:6px 11px;color:#6b7788;font-size:12.5px;white-space:nowrap;border-bottom:1px solid #eef2f8">${k}</td><td style="padding:6px 11px;font-size:13px;font-weight:600;border-bottom:1px solid #eef2f8">${v}</td></tr>`).join('')
+  return `<div style="background:#f6f9fd;border-left:4px solid ${color};border-radius:8px;padding:10px 14px;margin:0 0 10px;font-size:13.5px;color:${color}">${verdict}</div>
+    <table style="border-collapse:collapse;border:1px solid #e2ebf6;border-radius:8px;overflow:hidden;width:100%;max-width:520px">${trs}</table>`
 }
 function adminModal() {
   modal('Nouvel administrateur', `
